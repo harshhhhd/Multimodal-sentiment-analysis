@@ -1,91 +1,116 @@
-<<<<<<< HEAD
-# IndicSent-M
+# NeuralInsight — Multimodal Sentiment Analysis
 
-Multimodal sentiment analysis for Indian-language memes using IndicBERT (text) and ViT (image) with attention-based fusion. Classifies Positive/Neutral/Negative with explainable predictions.
+Multimodal sentiment analysis for **English, Hindi (Devanagari), and Hinglish** memes and text reviews. Combines **IndicBERT** (text) and **ViT** (image) with attention-based and concatenation fusion, alongside a **hybrid offline OCR pipeline (RapidOCR + EasyOCR)** and a full-stack **Flask web application**.
 
-## Setup
+---
 
-```bash
-python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
-pip install -r requirements.txt
-```
+## Features
 
-## Data
+- **Multimodal Sentiment Classification:** Classifies memes into **Positive**, **Neutral**, or **Negative** with calibrated confidence scores using:
+  - **Text Encoder:** `ai4bharat/indic-bert` ([src/models/text_encoder.py](src/models/text_encoder.py))
+  - **Image Encoder:** `google/vit-base-patch16-224` ([src/models/image_encoder.py](src/models/image_encoder.py))
+  - **Fusion Strategies:** `attention`, `concat`, `text_only`, and `image_only` ([src/models/fusion_model.py](src/models/fusion_model.py))
+- **Hybrid Multilingual OCR:** 100% local/offline text extraction from meme images using **RapidOCR (PP-OCRv4)** with **EasyOCR (`hi + en` / `en`)** fallback, image upscaling/CLAHE contrast enhancement, and watermark/noise cleanup ([src/ocr/local_ocr.py](src/ocr/local_ocr.py), [src/ocr/vision_ocr.py](src/ocr/vision_ocr.py)).
+- **Auto-OCR Live Prediction:** Upload any meme image in the web app without typing text—OCR extracts the embedded caption automatically before running multimodal inference.
+- **Review Sentiment Analyzer:** Dedicated Hindi/Hinglish & English text review classifier ([src/review_model.py](src/review_model.py), [scripts/train_review_model.py](scripts/train_review_model.py)).
+- **Interactive Web Dashboard:** Flask backend + responsive UI with Dataset Explorer, Live Predict, Reviews Analyzer, Model Training Monitor, and SQLite user authentication ([webapp/](webapp/)).
 
-This repo ships with your uploaded image set already in place:
+---
 
-- **Images:** `data/raw/valImages/` — 1,500 meme images (from `valImages.zip`)
-- **Labels:** `data/raw/labels_template.csv` — one row per image, with `text_corrected` pre-filled via OCR (`scripts/ocr_fill_template.py`) and `overall_sentiment` left empty
+## Project Structure
 
-**Before training, you need to:**
-1. Open `data/raw/labels_template.csv` and fill in `overall_sentiment` for each row (`positive` / `neutral` / `negative`). ~973/1500 rows already have OCR-extracted text in `text_corrected` — review/correct these, since meme fonts can trip up OCR; the remaining ~527 rows have empty text (OCR found nothing) and need the caption typed in manually if you want text for those samples.
-2. Once labeled, you can re-run OCR any time with:
-   ```bash
-   python -m scripts.ocr_fill_template --csv data/raw/labels_template.csv --image_dir data/raw/valImages
-   ```
-   (this overwrites `text_corrected` only — re-add labels after if you re-run it)
-3. `configs/config.yaml` is already pointed at these paths (`raw_csv: data/raw/labels_template.csv`, `image_dir: data/raw/valImages`) — no path changes needed.
-
-If you later get a different/larger dataset, regenerate the template with:
-```bash
-python -m scripts.generate_label_template --image_dir data/raw/<your_folder> --out data/raw/<your_csv>.csv
-```
-
-## Project structure
-
-```
-IndicSent-M/
+```text
+Multimodal Sentiment Analysis/
+├── configs/
+│   └── config.yaml              # Training hyperparameters & paths
 ├── data/
-│   ├── raw/              # downloaded dataset (images + labels CSV)
-│   └── processed/        # cleaned/cached outputs
+│   ├── raw/                     # Meme & review datasets (ignored in Git)
+│   └── processed/               # Processed artifacts (ignored in Git)
+├── scripts/
+│   ├── extract_text.py          # Parallel batch OCR for meme datasets
+│   ├── auto_label.py            # Multimodal weak-labeling (text + ViT emotion + rules)
+│   ├── train_review_model.py    # Train review sentiment model
+│   └── ...                      # Dataset curation & merge utilities
 ├── src/
-│   ├── preprocessing/
-│   │   ├── text_preprocess.py
-│   │   └── image_preprocess.py
 │   ├── models/
 │   │   ├── text_encoder.py      # IndicBERT wrapper
 │   │   ├── image_encoder.py     # ViT wrapper
-│   │   └── fusion_model.py      # concat + attention fusion + text/image-only variants
-│   ├── dataset.py        # PyTorch Dataset
-│   ├── train.py
-│   └── evaluate.py
-├── notebooks/
-│   └── eda.ipynb
-├── configs/
-│   └── config.yaml
+│   │   └── fusion_model.py      # Attention / Concat / Unimodal fusion
+│   ├── ocr/
+│   │   ├── local_ocr.py         # Hybrid RapidOCR + EasyOCR engine
+│   │   └── vision_ocr.py        # Unified OCR interface
+│   ├── preprocessing/
+│   │   ├── text_preprocess.py   # URL/mention/emoji/punctuation cleaning
+│   │   └── image_preprocess.py  # Image validation & transforms
+│   ├── dataset.py               # PyTorch Multimodal Dataset
+│   ├── hinglish_rules.py        # Hinglish/Hindi lexicon & negation rules
+│   ├── review_model.py          # Review sentiment pipeline
+│   ├── train.py                 # Training loop
+│   └── evaluate.py              # Evaluation script
+├── tests/
+│   └── verify_all.py            # End-to-end API & dataset verification
+├── webapp/
+│   ├── app.py                   # Flask app factory
+│   ├── models.py                # SQLite user auth model
+│   ├── routes/                  # API, auth, pages, and reviews blueprints
+│   ├── static/                  # CSS, JS, and assets
+│   └── templates/               # HTML pages
 ├── requirements.txt
 └── README.md
 ```
 
-## Usage
+---
 
-Start with the text-only baseline to validate the full pipeline before adding image complexity:
+## Setup
 
 ```bash
-python -m src.train --fusion_type text_only
+# 1. Create and activate virtual environment
+python -m venv venv
+# Windows:
+venv\Scripts\activate
+# Linux / macOS:
+source venv/bin/activate
+
+# 2. Install dependencies
+pip install -r requirements.txt
+pip install rapidocr-onnxruntime
 ```
 
-Then run the other variants for the comparative analysis:
+---
 
+## Usage
+
+### 1. Run the Web Application
 ```bash
+python -c "from webapp.app import create_app; create_app().run(debug=True, port=5000)"
+```
+Open `http://127.0.0.1:5000` in your browser.
+
+### 2. Batch OCR Extraction (Memes)
+```bash
+python scripts/extract_text.py --dataset hindi_hinglish --fast --workers 3
+```
+
+### 3. Multimodal Weak-Labeling (Text + Image Emotion)
+```bash
+python -m scripts.auto_label --csv data/raw/hindi_hinglish_meme_labels.csv --overwrite
+```
+
+### 4. Train & Evaluate Multimodal Models
+```bash
+python -m src.train --fusion_type text_only
 python -m src.train --fusion_type image_only
 python -m src.train --fusion_type concat
 python -m src.train --fusion_type attention
+
+python -m src.evaluate --fusion_type attention --checkpoint checkpoints/best_attention.pt
 ```
 
-Evaluate a trained checkpoint on the test split:
+---
 
-```bash
-python -m src.evaluate --fusion_type text_only --checkpoint checkpoints/best_text_only.pt
-```
+## Team
 
-## Notes
-
-- Run each module's `if __name__ == "__main__":` block directly (e.g. `python -m src.models.text_encoder`) to smoke-test it in isolation before running full training.
-- `configs/config.yaml` is the single place to change hyperparameters, paths, and model checkpoints.
-- Explainability (Grad-CAM for image, attention/LIME for text) is planned as a follow-up module (`src/explain.py`) once baselines are working.
-=======
-# Multimodal-sentiment-analysis
-Multimodal sentiment analysis for Indian-language memes using IndicBERT (text) and ViT (image) with attention-based fusion. Classifies Positive/Neutral/Negative with explainable predictions.
->>>>>>> 509ee8d7cb078cc18fcdb55c6cff0522e8dd7e83
+- **Harsh** — Multimodal Deep Learning Models, Training & Evaluation (`src/models/`, `src/train.py`, `src/evaluate.py`, `src/review_model.py`)
+- **Deepanshi** — Dataset Curation, Data Engineering & UI (`data/`, `src/preprocessing/`, `scripts/`, `webapp/templates/`, `webapp/static/`)
+- **Devansh** — Multilingual OCR & Text Extraction Pipeline (`src/ocr/`, `scripts/extract_text.py`)
+- **Man Pratap** — Full-Stack Web Application & Testing (`webapp/app.py`, `webapp/models.py`, `webapp/routes/`, `tests/verify_all.py`)
