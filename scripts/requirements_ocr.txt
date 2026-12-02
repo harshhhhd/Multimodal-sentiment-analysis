@@ -1,0 +1,9 @@
+easyocr
+opencv-python
+numpy
+pandas
+torch
+transformers
+tqdm
+pillow
+pytesseract   # optional: extra OCR candidate engine
